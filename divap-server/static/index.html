@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DIVAP PRO — Dashboard</title>
+<style>
+  :root {
+    --bg:      #0d1117;
+    --surface: #161b22;
+    --border:  #30363d;
+    --text:    #e6edf3;
+    --muted:   #8b949e;
+    --compra:  #2962ff;
+    --venda:   #d500f9;
+    --green:   #3fb950;
+    --red:     #f85149;
+    --yellow:  #d29922;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    min-height: 100vh;
+  }
+
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+  header h1 { font-size: 1.25rem; letter-spacing: .5px; }
+  header h1 span { color: var(--compra); }
+
+  .dot {
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    background: var(--muted);
+    flex-shrink: 0;
+  }
+  .dot.ok     { background: var(--green); box-shadow: 0 0 6px var(--green); }
+  .dot.error  { background: var(--red);   box-shadow: 0 0 6px var(--red); }
+
+  .status-bar {
+    font-size: .8rem;
+    color: var(--muted);
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 16px; }
+
+  /* ── Status chips ── */
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
+  .chip {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 4px 12px;
+    font-size: .8rem;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .chip .dot { width: 7px; height: 7px; }
+
+  /* ── Quick-analyze bar ── */
+  .analyze-bar {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 24px;
+    flex-wrap: wrap;
+  }
+  .analyze-bar input, .analyze-bar select {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    padding: 8px 12px;
+    font-size: .9rem;
+    outline: none;
+  }
+  .analyze-bar input:focus, .analyze-bar select:focus {
+    border-color: var(--compra);
+  }
+  .btn {
+    background: var(--compra);
+    color: #fff;
+    border: none;
+    border-radius: 6px;
+    padding: 8px 18px;
+    font-size: .9rem;
+    cursor: pointer;
+    transition: opacity .15s;
+  }
+  .btn:hover { opacity: .85; }
+  .btn.secondary {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--muted);
+  }
+  .btn.secondary:hover { border-color: var(--text); color: var(--text); }
+
+  /* ── Signal cards ── */
+  #signals-container { display: flex; flex-direction: column; gap: 12px; }
+
+  .signal-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 12px 20px;
+    align-items: start;
+  }
+  .signal-card.compra { border-left: 4px solid var(--compra); }
+  .signal-card.venda  { border-left: 4px solid var(--venda);  }
+
+  .side-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 700;
+    font-size: 1rem;
+    padding: 4px 12px;
+    border-radius: 20px;
+    white-space: nowrap;
+  }
+  .side-badge.compra { background: rgba(41,98,255,.18); color: #6d9fff; }
+  .side-badge.venda  { background: rgba(213,0,249,.18); color: #e06fff; }
+
+  .signal-meta { font-size: .8rem; color: var(--muted); margin-top: 4px; }
+
+  .prices {
+    display: grid;
+    grid-template-columns: repeat(3, auto);
+    gap: 4px 24px;
+    font-size: .9rem;
+  }
+  .prices .label { color: var(--muted); font-size: .75rem; }
+  .prices .val   { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .prices .entrada .val { color: var(--text); }
+  .prices .stop    .val { color: var(--red); }
+  .prices .alvo    .val { color: var(--green); }
+
+  .pilares {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-self: center;
+  }
+  .pilar {
+    font-size: .75rem;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 4px;
+  }
+  .pilar.ok  { background: rgba(63,185,80,.2);  color: var(--green); }
+  .pilar.nok { background: rgba(248,81,73,.1);  color: var(--muted); }
+
+  .rr-badge {
+    font-size: .78rem;
+    color: var(--yellow);
+    font-weight: 600;
+    margin-top: 6px;
+    text-align: right;
+  }
+
+  .outcome-badge {
+    display: inline-block;
+    font-size: .72rem;
+    font-weight: 700;
+    padding: 2px 9px;
+    border-radius: 20px;
+    margin-top: 6px;
+    letter-spacing: .4px;
+  }
+  .outcome-badge.pendente { background: rgba(210,153,34,.15);  color: var(--yellow); }
+  .outcome-badge.tp       { background: rgba(63,185,80,.2);    color: var(--green);  }
+  .outcome-badge.stop     { background: rgba(248,81,73,.18);   color: var(--red);    }
+
+  .signal-card.stopped {
+    opacity: .55;
+    border-left-color: var(--red) !important;
+  }
+
+  .empty {
+    text-align: center;
+    padding: 60px 20px;
+    color: var(--muted);
+    font-size: .95rem;
+  }
+
+  .section-title {
+    font-size: .85rem;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: .8px;
+    margin-bottom: 12px;
+  }
+
+  /* ── Spinner ── */
+  .spinner {
+    border: 3px solid var(--border);
+    border-top-color: var(--compra);
+    border-radius: 50%;
+    width: 28px; height: 28px;
+    animation: spin .7s linear infinite;
+    margin: 40px auto;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ── Toast ── */
+  #toast {
+    position: fixed; bottom: 24px; right: 24px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 18px;
+    font-size: .88rem;
+    display: none;
+    z-index: 999;
+    max-width: 320px;
+    box-shadow: 0 4px 20px rgba(0,0,0,.4);
+  }
+  #toast.show { display: block; animation: fadein .2s; }
+  @keyframes fadein { from { opacity:0; transform: translateY(8px); } to { opacity:1; } }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>DIVAP <span>PRO</span> v2</h1>
+  <div class="status-bar">
+    <div class="dot" id="dot-global"></div>
+    <span id="last-update">—</span>
+    <button class="btn secondary" style="padding:4px 10px;font-size:.78rem" onclick="loadSignals()">↻ Atualizar</button>
+  </div>
+</header>
+
+<main>
+
+  <!-- Streams ativos -->
+  <p class="section-title">Streams ativos</p>
+  <div class="chips" id="chips">
+    <span class="chip"><div class="dot"></div> carregando...</span>
+  </div>
+
+  <!-- Análise rápida -->
+  <p class="section-title">Análise sob demanda</p>
+  <div class="analyze-bar">
+    <input id="sym-input" type="text" placeholder="Symbol (ex: SOLUSDT)" value="BTCUSDT" style="width:160px">
+    <select id="tf-select">
+      <option>1m</option><option>5m</option><option>15m</option>
+      <option>30m</option><option selected>1h</option><option>4h</option>
+      <option>1d</option><option>1w</option>
+    </select>
+    <button class="btn" onclick="analyzeNow()">Analisar agora</button>
+    <button class="btn secondary" onclick="testTelegram()">Testar Telegram</button>
+  </div>
+
+  <!-- Sinais -->
+  <p class="section-title" style="margin-top:8px">Últimos sinais detectados</p>
+  <div id="signals-container"><div class="spinner"></div></div>
+
+</main>
+
+<div id="toast"></div>
+
+<script>
+const REFRESH_MS = 15_000;
+
+function fmt(n) {
+  if (n === undefined || n === null) return '—';
+  const v = parseFloat(n);
+  return v >= 1000 ? v.toLocaleString('pt-BR', {minimumFractionDigits:2,maximumFractionDigits:2})
+       : v >= 1    ? v.toFixed(4)
+                   : v.toFixed(8);
+}
+
+function timeAgo(iso) {
+  const diff = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (diff < 60)    return `${Math.floor(diff)}s atrás`;
+  if (diff < 3600)  return `${Math.floor(diff/60)}min atrás`;
+  if (diff < 86400) return `${Math.floor(diff/3600)}h atrás`;
+  return `${Math.floor(diff/86400)}d atrás`;
+}
+
+function toast(msg, color='var(--text)') {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.borderColor = color;
+  el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), 3500);
+}
+
+function pilarBadge(label, ok) {
+  return `<span class="pilar ${ok?'ok':'nok'}">${ok?'✔':'—'} ${label}</span>`;
+}
+
+function outcomeHtml(outcome) {
+  const map = {
+    'PENDENTE': ['pendente', '⏳ PENDENTE'],
+    'TP':       ['tp',       '✅ ALVO'],
+    'STOP':     ['stop',     '🛑 STOP'],
+  };
+  const [cls, label] = map[outcome] || ['pendente', '⏳ PENDENTE'];
+  return `<span class="outcome-badge ${cls}">${label}</span>`;
+}
+
+function renderCard(s) {
+  const side     = s.side.toLowerCase();
+  const outcome  = s.outcome || 'PENDENTE';
+  const stopped  = outcome === 'STOP' ? ' stopped' : '';
+  const ts       = s.db_created ? timeAgo(s.db_created) : s.timestamp;
+  const pilares  = s.pilares || {};
+  return `
+    <div class="signal-card ${side}${stopped}">
+      <div>
+        <span class="side-badge ${side}">${s.side === 'COMPRA' ? '▲' : '▼'} ${s.side}</span>
+        <div class="signal-meta">${s.symbol} • ${s.timeframe} • ${ts}${s.source ? ' • ' + s.source : ''}</div>
+        ${outcomeHtml(outcome)}
+      </div>
+      <div class="prices">
+        <div class="entrada"><div class="label">Entrada</div><div class="val">${fmt(s.entrada)}</div></div>
+        <div class="stop">   <div class="label">Stop</div>   <div class="val">${fmt(s.stop)}</div></div>
+        <div class="alvo">   <div class="label">Alvo</div>   <div class="val">${fmt(s.alvo)}</div></div>
+      </div>
+      <div>
+        <div class="pilares">
+          ${pilarBadge('D', pilares.D)}
+          ${pilarBadge('V', pilares.V)}
+          ${pilarBadge('A', pilares.A)}
+          ${pilarBadge('P', pilares.P)}
+          ${pilarBadge('EMA', pilares.EMA)}
+        </div>
+        <div class="rr-badge">R:R ${s.rr}  (~${s.retorno_pct ?? '?'}%)</div>
+      </div>
+    </div>`;
+}
+
+async function loadSignals() {
+  try {
+    const res  = await fetch('/api/signals?limit=30');
+    const data = await res.json();
+    const el   = document.getElementById('signals-container');
+    if (!data.length) {
+      el.innerHTML = '<div class="empty">Nenhum sinal registrado ainda.<br>Os streams estão monitorando os pares configurados.</div>';
+    } else {
+      el.innerHTML = data.map(renderCard).join('');
+    }
+    document.getElementById('last-update').textContent = 'Atualizado ' + new Date().toLocaleTimeString('pt-BR');
+    document.getElementById('dot-global').className = 'dot ok';
+  } catch(e) {
+    document.getElementById('dot-global').className = 'dot error';
+    document.getElementById('signals-container').innerHTML = '<div class="empty">Erro ao carregar sinais.</div>';
+  }
+}
+
+async function loadStatus() {
+  try {
+    const res  = await fetch('/api/status');
+    const data = await res.json();
+    const chips = document.getElementById('chips');
+    const ss    = data.stream_status || {};
+    chips.innerHTML = Object.entries(ss).map(([k, v]) => {
+      const cls = v === 'ok' ? 'ok' : v === 'error' ? 'error' : '';
+      return `<span class="chip"><div class="dot ${cls}"></div>${k.replace('_',' ')} <span style="color:var(--muted);font-size:.75rem">${v}</span></span>`;
+    }).join('') || '<span class="chip"><div class="dot"></div>Sem streams</span>';
+  } catch(e) {}
+}
+
+async function analyzeNow() {
+  const sym = document.getElementById('sym-input').value.trim().toUpperCase();
+  const tf  = document.getElementById('tf-select').value;
+  if (!sym) return;
+  toast(`Analisando ${sym} ${tf}…`, 'var(--compra)');
+  try {
+    const res  = await fetch(`/api/analyze/${sym}/${tf}`);
+    const data = await res.json();
+    if (!res.ok) { toast(`Erro: ${data.detail}`, 'var(--red)'); return; }
+    const el = document.getElementById('signals-container');
+    if (!data.signals?.length) {
+      toast(`${sym} ${tf}: nenhum sinal nos últimos ${data.candles} candles`, 'var(--yellow)');
+    } else {
+      const cards = data.signals.slice(-5).reverse().map(renderCard).join('');
+      el.innerHTML = `<div style="padding:6px 0 10px;font-size:.8rem;color:var(--muted)">${sym} ${tf} — ${data.total_sinais} sinal(is) em ${data.candles} candles (últimos 5):</div>` + cards + el.innerHTML;
+      toast(`${data.total_sinais} sinal(is) encontrado(s) em ${sym} ${tf}`, 'var(--green)');
+    }
+  } catch(e) {
+    toast('Erro na requisição', 'var(--red)');
+  }
+}
+
+async function testTelegram() {
+  toast('Enviando mensagem de teste…');
+  try {
+    const res  = await fetch('/api/test-telegram', {method:'POST'});
+    const data = await res.json();
+    if (res.ok) toast('Telegram OK! Mensagem enviada.', 'var(--green)');
+    else        toast(`Telegram falhou: ${data.detail}`, 'var(--red)');
+  } catch(e) {
+    toast('Erro ao testar Telegram', 'var(--red)');
+  }
+}
+
+// Init
+loadSignals();
+loadStatus();
+setInterval(() => { loadSignals(); loadStatus(); }, REFRESH_MS);
+</script>
+</body>
+</html>

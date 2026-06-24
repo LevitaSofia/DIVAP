@@ -1,0 +1,479 @@
+//@version=6
+// ============================================================================
+//  DIVAP PRO v3  —  O Setup Completo
+//  D · V · A · P  +  Triple Screen (Elder)  +  Visual "Fudido"
+//  Estratégia autoral: Fernando Pereira
+//  -------------------------------------------------------------------------
+//  NOVIDADES v3:
+//    • Linha de divergência desenhada no PREÇO (conecta os dois pivôs)
+//    • Caixa do setup (zona gatilho) com box.new()
+//    • EMA de confirmação no gatilho (exige preço acima/abaixo da EMA)
+//    • Volume verificado no candle do pivô (não no candle de entrada)
+//    • Fibonacci como linhas reais + label + zona colorida
+//    • Painel atualizado com EMA e zona macro
+//    • Alertas com preços reais + JSON Telegram
+// ============================================================================
+indicator("DIVAP PRO v3 — O Setup Completo", overlay=true,
+          max_labels_count=500, max_lines_count=500, max_boxes_count=200)
+
+// ─────────────────────────────────────────────────────
+// 0) GESTÃO DE RISCO
+// ─────────────────────────────────────────────────────
+grpR = "0) Gestão de Risco"
+mostrarNiveis = input.bool(true,  "Desenhar Entrada / Stop / Alvo?", group=grpR)
+rr            = input.float(2.0,  "Relação Risco:Retorno",           group=grpR, step=0.5, minval=0.5)
+bufferPct     = input.float(0.1,  "Folga do stop (%)",               group=grpR, step=0.05) / 100
+
+// ─────────────────────────────────────────────────────
+// 1) BASE
+// ─────────────────────────────────────────────────────
+grpB = "1) Base"
+rsiLen   = input.int(14, "Período RSI",        group=grpB)
+pivL     = input.int(5,  "Pivô esquerda",       group=grpB)
+pivR     = input.int(5,  "Pivô direita",        group=grpB)
+emaLen   = input.int(21, "EMA de confirmação",  group=grpB)
+
+// ─────────────────────────────────────────────────────
+// 2) PILARES EXIGIDOS NO GATILHO
+// ─────────────────────────────────────────────────────
+grpP = "2) Pilares exigidos"
+exigirVol    = input.bool(false, "V — Exigir volume forte?",         group=grpP)
+exigirFib    = input.bool(false, "A — Exigir alvo de Fibonacci?",    group=grpP)
+exigirPadrao = input.bool(false, "P — Exigir padrão de candle?",     group=grpP)
+exigirEma    = input.bool(true,  "Exigir preço na EMA certa?",       group=grpP)
+
+// ─────────────────────────────────────────────────────
+// 3) VOLUME (V)
+// ─────────────────────────────────────────────────────
+grpV = "3) Volume (V)"
+volLen  = input.int(20,   "Período média volume",  group=grpV)
+volMult = input.float(1.0,"Multiplicador",          group=grpV, step=0.1)
+
+// ─────────────────────────────────────────────────────
+// 4) FIBONACCI (A)
+// ─────────────────────────────────────────────────────
+grpF = "4) Fibonacci (A)"
+fibTol     = input.float(0.6, "Tolerância zona Fib (%)", group=grpF, step=0.1) / 100
+mostrarFib = input.bool(true, "Plotar níveis Fibonacci?", group=grpF)
+mostrarZonaFib = input.bool(true, "Colorir zona Fib 100–161.8%?", group=grpF)
+
+// ─────────────────────────────────────────────────────
+// 5) TRIPLE SCREEN
+// ─────────────────────────────────────────────────────
+grpTS = "5) Triple Screen"
+usarTS    = input.bool(false, "Filtrar pela tela macro?",    group=grpTS)
+tfMacro   = input.timeframe("W", "Tela macro",              group=grpTS)
+emaMacLen = input.int(21, "EMA macro",                      group=grpTS)
+
+// ─────────────────────────────────────────────────────
+// 6) VISUAL
+// ─────────────────────────────────────────────────────
+grpViz = "6) Visual"
+corC        = input.color(color.rgb(41, 98, 255), "Cor COMPRA",              group=grpViz)
+corV        = input.color(color.rgb(213, 0, 249), "Cor VENDA",               group=grpViz)
+pintarFundo = input.bool(true,  "Pintar fundo no sinal?",                    group=grpViz)
+mostrarLabel= input.bool(true,  "Mostrar etiquetas de sinal?",               group=grpViz)
+mostrarPanel= input.bool(true,  "Mostrar painel checklist?",                 group=grpViz)
+mostrarCaixa= input.bool(true,  "Mostrar caixa Entrada/Stop/Alvo?",          group=grpViz)
+mostrarDivL = input.bool(true,  "Linha de divergência no preço?",            group=grpViz)
+mostrarZona = input.bool(true,  "Caixa da zona de setup?",                   group=grpViz)
+
+// ─────────────────────────────────────────────────────
+// 7) ALERTAS
+// ─────────────────────────────────────────────────────
+grpTel = "7) Alertas"
+modoTelegram = input.bool(false, "Modo Telegram (JSON)?",   group=grpTel)
+chatId       = input.string("",  "Telegram chat_id",        group=grpTel)
+
+// =====================================================
+// INDICADORES
+// =====================================================
+rsiVal  = ta.rsi(close, rsiLen)
+volMed  = ta.sma(volume, volLen)
+volFort = volume > volMed * volMult
+emaCnf  = ta.ema(close, emaLen)
+emaMac  = request.security(syminfo.tickerid, tfMacro, ta.ema(close, emaMacLen),
+           lookahead=barmerge.lookahead_off)
+
+// =====================================================
+// PADRÕES DE CANDLESTICK (P)
+// =====================================================
+corpo    = math.abs(close - open)
+pavSup   = high - math.max(close, open)
+pavInf   = math.min(close, open) - low
+
+engAlta  = close > open and close[1] < open[1] and close >= open[1] and open <= close[1]
+engBaixa = close < open and close[1] > open[1] and close <= open[1] and open >= close[1]
+martelo  = pavInf > corpo * 2 and pavSup < corpo and corpo > 0
+estrela  = pavSup > corpo * 2 and pavInf < corpo and corpo > 0
+
+padC = engAlta  or martelo
+padV = engBaixa or estrela
+
+// =====================================================
+// PIVÔS
+// =====================================================
+pvFundo = ta.pivotlow (low,  pivL, pivR)
+pvTopo  = ta.pivothigh(high, pivL, pivR)
+
+// =====================================================
+// ESTADO (var)
+// =====================================================
+var float fundAntP = na   // preço fundo anterior
+var float fundAntR = na   // rsi fundo anterior
+var int   fundAntB = na   // bar_index fundo anterior
+
+var float topoAntP = na
+var float topoAntR = na
+var int   topoAntB = na
+
+var float swHigh = na
+var float swLow  = na
+
+var bool  sCAtivo  = false   // setup compra ativo
+var bool  sVAtivo  = false   // setup venda ativo
+var float sCMax    = na
+var float sCMin    = na
+var float sVMax    = na
+var float sVMin    = na
+
+var bool  fibC  = false
+var bool  fibV  = false
+var float fib100 = na
+var float fib127 = na
+var float fib162 = na
+
+var float pE = na   // preço entrada
+var float pS = na   // stop
+var float pA = na   // alvo
+var float pRisco = na
+var string pLado = na
+
+bool setupC = false
+bool setupV = false
+
+// =====================================================
+// SETUP COMPRA  (preço: lower low  |  RSI: higher low)
+// =====================================================
+if not na(pvFundo)
+    fAtP = pvFundo
+    fAtR = rsiVal[pivR]
+
+    divC = not na(fundAntP) and not na(fundAntR) and fAtP < fundAntP and fAtR > fundAntR
+
+    // Volume: verificado no candle do pivô (não no candle atual)
+    volOkC = not exigirVol or volFort[pivR]
+
+    // Fibonacci medido real
+    fibOkC = false
+    if not na(swHigh) and not na(fundAntP)
+        amp = swHigh - fundAntP
+        if amp > 0
+            a100 = swHigh - amp * 1.0
+            a127 = swHigh - amp * 1.272
+            a162 = swHigh - amp * 1.618
+            fibOkC := fAtP <= a100 * (1 + fibTol)
+            if divC
+                fib100 := a100
+                fib127 := a127
+                fib162 := a162
+
+    setupC := divC and volOkC
+    if setupC
+        sCAtivo := true
+        sVAtivo := false
+        sCMax   := high[pivR]
+        sCMin   := low[pivR]
+        fibC    := fibOkC
+
+        // ── Linha de divergência no preço ──────────────────
+        if mostrarDivL and not na(fundAntB)
+            line.new(fundAntB, fundAntP, bar_index - pivR, fAtP,
+                     color=color.new(corC, 20), width=2, style=line.style_dashed)
+
+        // ── Caixa da zona de setup ─────────────────────────
+        if mostrarZona
+            box.new(bar_index - pivR, high[pivR], bar_index + 30, low[pivR],
+                    bgcolor=color.new(corC, 88), border_color=color.new(corC, 40),
+                    border_width=1, extend=extend.right)
+
+    fundAntP := fAtP
+    fundAntR := fAtR
+    fundAntB := bar_index - pivR
+    swLow    := pvFundo
+
+// =====================================================
+// SETUP VENDA  (preço: higher high  |  RSI: lower high)
+// =====================================================
+if not na(pvTopo)
+    tAtP = pvTopo
+    tAtR = rsiVal[pivR]
+
+    divV = not na(topoAntP) and not na(topoAntR) and tAtP > topoAntP and tAtR < topoAntR
+
+    volOkV = not exigirVol or volFort[pivR]
+
+    fibOkV = false
+    if not na(swLow) and not na(topoAntP)
+        amp = topoAntP - swLow
+        if amp > 0
+            a100 = swLow + amp * 1.0
+            a127 = swLow + amp * 1.272
+            a162 = swLow + amp * 1.618
+            fibOkV := tAtP >= a100 * (1 - fibTol)
+            if divV
+                fib100 := a100
+                fib127 := a127
+                fib162 := a162
+
+    setupV := divV and volOkV
+    if setupV
+        sVAtivo := true
+        sCAtivo := false
+        sVMax   := high[pivR]
+        sVMin   := low[pivR]
+        fibV    := fibOkV
+
+        if mostrarDivL and not na(topoAntB)
+            line.new(topoAntB, topoAntP, bar_index - pivR, tAtP,
+                     color=color.new(corV, 20), width=2, style=line.style_dashed)
+
+        if mostrarZona
+            box.new(bar_index - pivR, high[pivR], bar_index + 30, low[pivR],
+                    bgcolor=color.new(corV, 88), border_color=color.new(corV, 40),
+                    border_width=1, extend=extend.right)
+
+    topoAntP := tAtP
+    topoAntR := tAtR
+    topoAntB := bar_index - pivR
+    swHigh   := pvTopo
+
+// =====================================================
+// GATILHO  (rompimento + confirmação EMA)
+// =====================================================
+emaOkC = not exigirEma or close > emaCnf
+emaOkV = not exigirEma or close < emaCnf
+
+gatC = exigirPadrao ? padC : (not na(sCMax) and close > sCMax)
+gatV = exigirPadrao ? padV : (not na(sVMin) and close < sVMin)
+
+// Triple Screen
+tsOkC = not usarTS or close < emaMac
+tsOkV = not usarTS or close > emaMac
+
+// =====================================================
+// SINAL FINAL  (4 pilares + EMA + Triple Screen)
+// =====================================================
+sinalC = sCAtivo and gatC and emaOkC and tsOkC and
+         (not exigirFib    or fibC) and
+         (not exigirPadrao or padC)
+
+sinalV = sVAtivo and gatV and emaOkV and tsOkV and
+         (not exigirFib    or fibV) and
+         (not exigirPadrao or padV)
+
+// =====================================================
+// INVALIDAÇÃO + CONSUMO
+// =====================================================
+invC = sCAtivo and not na(sCMin) and low  < sCMin
+invV = sVAtivo and not na(sVMax) and high > sVMax
+
+if sinalC
+    sCAtivo := false
+if sinalV
+    sVAtivo := false
+if invC
+    sCAtivo := false
+if invV
+    sVAtivo := false
+
+// =====================================================
+// ENTRADA / STOP / ALVO
+// =====================================================
+if sinalC
+    pE    := close
+    pS    := (na(sCMin) ? low  : sCMin) * (1 - bufferPct)
+    pRisco := pE - pS
+    pA    := pE + pRisco * rr
+    pLado := "COMPRA"
+
+if sinalV
+    pE    := close
+    pS    := (na(sVMax) ? high : sVMax) * (1 + bufferPct)
+    pRisco := pS - pE
+    pA    := pE - pRisco * rr
+    pLado := "VENDA"
+
+// =====================================================
+// VISUAL — CANDLES
+// =====================================================
+barcolor(sinalC ? corC : sinalV ? corV : na)
+bgcolor(pintarFundo and sinalC ? color.new(corC, 80) :
+        pintarFundo and sinalV ? color.new(corV, 80) : na)
+
+// =====================================================
+// LINHAS  Entrada / Stop / Alvo
+// =====================================================
+f_niveis(float e, float s, float a) =>
+    fim = bar_index + 35
+    line.new(bar_index, e, fim, e, color=color.gray,  width=1, style=line.style_dashed)
+    line.new(bar_index, s, fim, s, color=color.red,   width=2)
+    line.new(bar_index, a, fim, a, color=color.green, width=2)
+    label.new(fim, e, "ENTRADA " + str.tostring(e, format.mintick),
+              style=label.style_label_left, color=color.new(color.gray, 15),
+              textcolor=color.white, size=size.small)
+    label.new(fim, s, "STOP "    + str.tostring(s, format.mintick),
+              style=label.style_label_left, color=color.new(color.red, 0),
+              textcolor=color.white, size=size.small)
+    label.new(fim, a, "ALVO "    + str.tostring(a, format.mintick),
+              style=label.style_label_left, color=color.new(color.green, 0),
+              textcolor=color.white, size=size.small)
+
+if mostrarNiveis and (sinalC or sinalV)
+    f_niveis(pE, pS, pA)
+
+// =====================================================
+// CAIXA RESUMO  (etiqueta com todos os dados)
+// =====================================================
+if mostrarCaixa and (sinalC or sinalV)
+    retPct = pRisco > 0 ? math.abs(pA - pE) / pE * 100 : na
+    pilStr = (fibC or fibV  ? "✔A " : "—A ") +
+             (volFort        ? "✔V " : "—V ") +
+             (padC or padV   ? "✔P"  : "—P")
+    txt = (sinalC ? "▲ COMPRA" : "▼ VENDA") +
+          "\nEntrada: " + str.tostring(pE, format.mintick) +
+          "\nStop:    " + str.tostring(pS, format.mintick) +
+          "\nAlvo:    " + str.tostring(pA, format.mintick) +
+          "\nR:R "   + str.tostring(rr, "#.0") +
+          "  (~"     + str.tostring(retPct, "#.##") + "%)" +
+          "\n"        + pilStr
+    label.new(bar_index, sinalC ? low : high, txt,
+              style     = sinalC ? label.style_label_up : label.style_label_down,
+              color     = color.new(sinalC ? corC : corV, 8),
+              textcolor = color.white,
+              size      = size.normal,
+              yloc      = sinalC ? yloc.belowbar : yloc.abovebar)
+
+// =====================================================
+// PLOTS DE APOIO
+// =====================================================
+plot(emaCnf, "EMA Confirmação", color=color.orange, linewidth=2)
+plot(usarTS ? emaMac : na, "EMA Macro", color=color.new(color.teal, 0), linewidth=2)
+
+// Linha de gatilho (nível a romper)
+plot(sCAtivo ? sCMax : na, "Gatilho Compra",
+     color=color.new(corC, 20), style=plot.style_linebr, linewidth=2)
+plot(sVAtivo ? sVMin : na, "Gatilho Venda",
+     color=color.new(corV, 20), style=plot.style_linebr, linewidth=2)
+
+// Fibonacci
+f100c = mostrarFib ? fib100 : na
+f127c = mostrarFib ? fib127 : na
+f162c = mostrarFib ? fib162 : na
+plot(f100c, "Fib 100%",   color=color.new(color.gray,   0), linewidth=1, style=plot.style_circles)
+plot(f127c, "Fib 127.2%", color=color.new(color.orange, 0), linewidth=1, style=plot.style_circles)
+plot(f162c, "Fib 161.8%", color=color.new(color.red,    0), linewidth=1, style=plot.style_circles)
+
+// Zona Fibonacci colorida (entre 100% e 161.8%)
+fibZonaTop = mostrarZonaFib ? math.max(nz(fib100), nz(fib162)) : na
+fibZonaBot = mostrarZonaFib ? math.min(nz(fib100), nz(fib162)) : na
+p1 = plot(fibZonaTop, display=display.none)
+p2 = plot(fibZonaBot, display=display.none)
+fill(p1, p2, color=color.new(color.yellow, 90), title="Zona Fib")
+
+// =====================================================
+// AVISOS DE SETUP  (não é entrada — só alerta)
+// =====================================================
+plotshape(setupC, title="Aviso Setup Compra",
+          text="👁 SETUP C", style=shape.labelup,   location=location.belowbar,
+          color=color.new(color.gray, 40), textcolor=color.white,
+          size=size.tiny, offset=-pivR)
+
+plotshape(setupV, title="Aviso Setup Venda",
+          text="👁 SETUP V", style=shape.labeldown, location=location.abovebar,
+          color=color.new(color.gray, 40), textcolor=color.white,
+          size=size.tiny, offset=-pivR)
+
+// =====================================================
+// SINAIS CONFIRMADOS
+// =====================================================
+plotshape(mostrarLabel and sinalC, title="SINAL COMPRA",
+          text="COMPRA ▲", style=shape.labelup,   location=location.belowbar,
+          color=color.green, textcolor=color.white, size=size.small)
+
+plotshape(mostrarLabel and sinalV, title="SINAL VENDA",
+          text="VENDA ▼",  style=shape.labeldown, location=location.abovebar,
+          color=color.red,  textcolor=color.white, size=size.small)
+
+// =====================================================
+// PAINEL CHECKLIST DIVAP
+// =====================================================
+var table pan = table.new(position.top_right, 2, 12,
+                           border_width=1, frame_color=color.gray, frame_width=1)
+f_ok(bool b)  => b ? "✔" : "—"
+f_bg(bool b)  => b ? color.new(color.green, 0) : color.new(color.gray, 50)
+
+if mostrarPanel and barstate.islast
+    bool dOk = sCAtivo or sVAtivo
+    bool vOk = volFort
+    bool aOk = sCAtivo ? fibC : sVAtivo ? fibV : false
+    bool pOk = sCAtivo ? padC : sVAtivo ? padV : false
+    bool eOk = sCAtivo ? (close > emaCnf) : sVAtivo ? (close < emaCnf) : false
+    bool zOk = sCAtivo ? tsOkC : sVAtivo ? tsOkV : false
+
+    table.cell(pan, 0, 0, "DIVAP PRO v3",
+               text_color=color.white, bgcolor=color.new(color.blue, 0), text_size=size.small)
+    table.cell(pan, 1, 0, sCAtivo ? "▲ COMPRA" : sVAtivo ? "▼ VENDA" : "aguardando",
+               text_color=color.white, bgcolor=color.new(color.blue, 0), text_size=size.small)
+
+    table.cell(pan, 0, 1, "D · Divergência RSI", text_color=color.white, text_size=size.small)
+    table.cell(pan, 1, 1, f_ok(dOk), text_color=color.white, bgcolor=f_bg(dOk), text_size=size.small)
+
+    table.cell(pan, 0, 2, "V · Volume forte",    text_color=color.white, text_size=size.small)
+    table.cell(pan, 1, 2, f_ok(vOk), text_color=color.white, bgcolor=f_bg(vOk), text_size=size.small)
+
+    table.cell(pan, 0, 3, "A · Alvo Fibonacci",  text_color=color.white, text_size=size.small)
+    table.cell(pan, 1, 3, f_ok(aOk), text_color=color.white, bgcolor=f_bg(aOk), text_size=size.small)
+
+    table.cell(pan, 0, 4, "P · Padrão candle",   text_color=color.white, text_size=size.small)
+    table.cell(pan, 1, 4, f_ok(pOk), text_color=color.white, bgcolor=f_bg(pOk), text_size=size.small)
+
+    table.cell(pan, 0, 5, "EMA confirmação",     text_color=color.white, text_size=size.small)
+    table.cell(pan, 1, 5, f_ok(eOk), text_color=color.white, bgcolor=f_bg(eOk), text_size=size.small)
+
+    table.cell(pan, 0, 6, "Zona macro TS",       text_color=color.white, text_size=size.small)
+    table.cell(pan, 1, 6, f_ok(zOk), text_color=color.white, bgcolor=f_bg(zOk), text_size=size.small)
+
+    table.cell(pan, 0, 7, "─────────────", text_color=color.new(color.gray, 50), text_size=size.small)
+    table.cell(pan, 1, 7, "─────────────", text_color=color.new(color.gray, 50), text_size=size.small)
+
+    table.cell(pan, 0,  8, "Último lado",  text_color=color.white, bgcolor=color.new(color.gray,60), text_size=size.small)
+    table.cell(pan, 1,  8, na(pLado) ? "—" : pLado, text_color=color.white, bgcolor=color.new(color.gray,60), text_size=size.small)
+    table.cell(pan, 0,  9, "Entrada",      text_color=color.white, text_size=size.small)
+    table.cell(pan, 1,  9, na(pE) ? "—" : str.tostring(pE, format.mintick), text_color=color.white, text_size=size.small)
+    table.cell(pan, 0, 10, "Stop",         text_color=color.white, text_size=size.small)
+    table.cell(pan, 1, 10, na(pS) ? "—" : str.tostring(pS, format.mintick),
+               text_color=color.white, bgcolor=color.new(color.red, 70), text_size=size.small)
+    table.cell(pan, 0, 11, "Alvo",         text_color=color.white, text_size=size.small)
+    table.cell(pan, 1, 11, na(pA) ? "—" : str.tostring(pA, format.mintick),
+               text_color=color.white, bgcolor=color.new(color.green, 70), text_size=size.small)
+
+// =====================================================
+// ALERTAS DINÂMICOS
+// =====================================================
+f_msg(bool ehC) =>
+    lado = ehC ? "COMPRA 🟦" : "VENDA 🟪"
+    txt  = "DIVAP " + lado + " | " + syminfo.ticker + " (" + timeframe.period + ")" +
+           " | E:" + str.tostring(pE, format.mintick) +
+           " S:"   + str.tostring(pS, format.mintick) +
+           " A:"   + str.tostring(pA, format.mintick) +
+           " R:R " + str.tostring(rr, "#.0")
+    modoTelegram ? ('{"chat_id":"' + chatId + '","text":"' + txt + '"}') : txt
+
+if sinalC
+    alert(f_msg(true),  alert.freq_once_per_bar_close)
+if sinalV
+    alert(f_msg(false), alert.freq_once_per_bar_close)
+
+alertcondition(sinalC, title="DIVAP v3 — COMPRA", message="DIVAP COMPRA {{ticker}} @ {{close}}")
+alertcondition(sinalV, title="DIVAP v3 — VENDA",  message="DIVAP VENDA  {{ticker}} @ {{close}}")
